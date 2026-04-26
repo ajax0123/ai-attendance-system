@@ -3,20 +3,25 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: AI-Powered Classroom Management System API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: auth
+  - name: teachers
+  - name: classes
+  - name: students
+  - name: posts
+  - name: attendance
+  - name: stats
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +29,470 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Log in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Log out the current session
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [auth]
+      summary: Get the current authenticated user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /teachers:
+    get:
+      operationId: listTeachers
+      tags: [teachers]
+      summary: List all teachers (admin only)
+      responses:
+        "200":
+          description: Teachers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Teacher"
+    post:
+      operationId: createTeacher
+      tags: [teachers]
+      summary: Create a teacher (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeacherBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Teacher"
+
+  /teachers/{id}:
+    delete:
+      operationId: deleteTeacher
+      tags: [teachers]
+      summary: Delete a teacher (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /classes:
+    get:
+      operationId: listClasses
+      tags: [classes]
+      summary: List classes the current user can access
+      responses:
+        "200":
+          description: Classes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClassWithMeta"
+    post:
+      operationId: createClass
+      tags: [classes]
+      summary: Create a class (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateClassBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassWithMeta"
+
+  /classes/{id}:
+    get:
+      operationId: getClass
+      tags: [classes]
+      summary: Get a single class with details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Class detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassDetail"
+    delete:
+      operationId: deleteClass
+      tags: [classes]
+      summary: Delete a class (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /classes/{id}/students:
+    get:
+      operationId: listClassStudents
+      tags: [students]
+      summary: List students in a class
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Students
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Student"
+    post:
+      operationId: createStudent
+      tags: [students]
+      summary: Add a student to a class
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStudentBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Student"
+
+  /students/{id}:
+    delete:
+      operationId: deleteStudent
+      tags: [students]
+      summary: Delete a student
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /students/{id}/embedding:
+    put:
+      operationId: registerStudentEmbedding
+      tags: [students]
+      summary: Register or replace a student's face embedding
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterEmbeddingBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Student"
+
+  /classes/{id}/embeddings:
+    get:
+      operationId: getClassEmbeddings
+      tags: [students]
+      summary: Get face embeddings for all students in a class (used by attendance UI)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Embeddings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StudentEmbedding"
+
+  /classes/{id}/posts:
+    get:
+      operationId: listPosts
+      tags: [posts]
+      summary: List class stream posts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Posts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Post"
+    post:
+      operationId: createPost
+      tags: [posts]
+      summary: Add a post to the class stream
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+
+  /classes/{id}/sessions:
+    get:
+      operationId: listClassSessions
+      tags: [attendance]
+      summary: List attendance sessions for a class
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AttendanceSession"
+    post:
+      operationId: startSession
+      tags: [attendance]
+      summary: Start a new attendance session for a class
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceSession"
+        "409":
+          description: Session already active for today
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /sessions/{id}:
+    get:
+      operationId: getSession
+      tags: [attendance]
+      summary: Get a session with its records
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Session detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDetail"
+
+  /sessions/{id}/close:
+    patch:
+      operationId: closeSession
+      tags: [attendance]
+      summary: Close an active attendance session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceSession"
+
+  /sessions/{id}/mark:
+    post:
+      operationId: markAttendance
+      tags: [attendance]
+      summary: Mark a student as present in a session (idempotent)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkAttendanceBody"
+      responses:
+        "200":
+          description: Marked or already marked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarkAttendanceResult"
+
+  /admin/stats:
+    get:
+      operationId: getAdminStats
+      tags: [stats]
+      summary: Admin dashboard summary stats
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminStats"
+
+  /teacher/stats:
+    get:
+      operationId: getTeacherStats
+      tags: [stats]
+      summary: Teacher dashboard summary stats
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherStats"
+
+  /config:
+    get:
+      operationId: getConfig
+      tags: [stats]
+      summary: Public feature-flag config
+      responses:
+        "200":
+          description: Config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppConfig"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +500,407 @@ components:
       properties:
         status:
           type: string
+        aiModelVersion:
+          type: string
       required:
         - status
+        - aiModelVersion
 
+    OkResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required:
+        - error
+        - message
+
+    LoginBody:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+      required:
+        - email
+        - password
+
+    AuthSession:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum: [admin, teacher]
+      required:
+        - id
+        - name
+        - email
+        - role
+
+    Teacher:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        classCount:
+          type: integer
+        createdAt:
+          type: string
+      required:
+        - id
+        - name
+        - email
+        - classCount
+        - createdAt
+
+    CreateTeacherBody:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        password:
+          type: string
+      required:
+        - name
+        - email
+        - password
+
+    ClassWithMeta:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        subject:
+          type: string
+        teacherId:
+          type: integer
+        teacherName:
+          type: string
+        studentCount:
+          type: integer
+        createdAt:
+          type: string
+      required:
+        - id
+        - name
+        - subject
+        - teacherId
+        - teacherName
+        - studentCount
+        - createdAt
+
+    CreateClassBody:
+      type: object
+      properties:
+        name:
+          type: string
+        subject:
+          type: string
+        teacherId:
+          type: integer
+      required:
+        - name
+        - subject
+        - teacherId
+
+    ClassDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        subject:
+          type: string
+        teacherId:
+          type: integer
+        teacherName:
+          type: string
+        studentCount:
+          type: integer
+        registeredCount:
+          type: integer
+        activeSessionId:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+      required:
+        - id
+        - name
+        - subject
+        - teacherId
+        - teacherName
+        - studentCount
+        - registeredCount
+        - activeSessionId
+        - createdAt
+
+    Student:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        rollNumber:
+          type: string
+        classId:
+          type: integer
+        hasEmbedding:
+          type: boolean
+        createdAt:
+          type: string
+      required:
+        - id
+        - name
+        - rollNumber
+        - classId
+        - hasEmbedding
+        - createdAt
+
+    CreateStudentBody:
+      type: object
+      properties:
+        name:
+          type: string
+        rollNumber:
+          type: string
+      required:
+        - name
+        - rollNumber
+
+    RegisterEmbeddingBody:
+      type: object
+      properties:
+        embedding:
+          type: array
+          items:
+            type: number
+      required:
+        - embedding
+
+    StudentEmbedding:
+      type: object
+      properties:
+        studentId:
+          type: integer
+        name:
+          type: string
+        rollNumber:
+          type: string
+        embedding:
+          type: array
+          items:
+            type: number
+      required:
+        - studentId
+        - name
+        - rollNumber
+        - embedding
+
+    Post:
+      type: object
+      properties:
+        id:
+          type: integer
+        classId:
+          type: integer
+        authorId:
+          type: integer
+        authorName:
+          type: string
+        content:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - classId
+        - authorId
+        - authorName
+        - content
+        - createdAt
+
+    CreatePostBody:
+      type: object
+      properties:
+        content:
+          type: string
+      required:
+        - content
+
+    AttendanceSession:
+      type: object
+      properties:
+        id:
+          type: integer
+        classId:
+          type: integer
+        className:
+          type: string
+        teacherId:
+          type: integer
+        date:
+          type: string
+        status:
+          type: string
+          enum: [active, closed]
+        markedCount:
+          type: integer
+        totalStudents:
+          type: integer
+        startedAt:
+          type: string
+        closedAt:
+          type: ["string", "null"]
+      required:
+        - id
+        - classId
+        - className
+        - teacherId
+        - date
+        - status
+        - markedCount
+        - totalStudents
+        - startedAt
+        - closedAt
+
+    AttendanceRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        sessionId:
+          type: integer
+        studentId:
+          type: integer
+        studentName:
+          type: string
+        rollNumber:
+          type: string
+        confidence:
+          type: number
+        markedAt:
+          type: string
+      required:
+        - id
+        - sessionId
+        - studentId
+        - studentName
+        - rollNumber
+        - confidence
+        - markedAt
+
+    SessionDetail:
+      type: object
+      properties:
+        session:
+          $ref: "#/components/schemas/AttendanceSession"
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendanceRecord"
+      required:
+        - session
+        - records
+
+    MarkAttendanceBody:
+      type: object
+      properties:
+        studentId:
+          type: integer
+        confidence:
+          type: number
+      required:
+        - studentId
+        - confidence
+
+    MarkAttendanceResult:
+      type: object
+      properties:
+        alreadyMarked:
+          type: boolean
+        record:
+          $ref: "#/components/schemas/AttendanceRecord"
+      required:
+        - alreadyMarked
+        - record
+
+    AdminStats:
+      type: object
+      properties:
+        totalTeachers:
+          type: integer
+        totalClasses:
+          type: integer
+        totalStudents:
+          type: integer
+        sessionsToday:
+          type: integer
+        attendanceRateToday:
+          type: number
+      required:
+        - totalTeachers
+        - totalClasses
+        - totalStudents
+        - sessionsToday
+        - attendanceRateToday
+
+    TeacherStats:
+      type: object
+      properties:
+        totalClasses:
+          type: integer
+        totalStudents:
+          type: integer
+        activeSessions:
+          type: integer
+        sessionsToday:
+          type: integer
+        attendanceRateWeek:
+          type: number
+      required:
+        - totalClasses
+        - totalStudents
+        - activeSessions
+        - sessionsToday
+        - attendanceRateWeek
+
+    AppConfig:
+      type: object
+      properties:
+        aiAttendanceEnabled:
+          type: boolean
+        confidenceThreshold:
+          type: number
+        frameIntervalMs:
+          type: integer
+      required:
+        - aiAttendanceEnabled
+        - confidenceThreshold
+        - frameIntervalMs

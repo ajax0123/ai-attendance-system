@@ -1,0 +1,423 @@
+ROLE: Senior full-stack engineer and system architect
+
+You are building a production-ready AI-Powered Classroom Management System with automated 
+face-recognition attendance. The system is inspired by Google Classroom and uses the following 
+technology stack:
+
+  Backend:    Node.js v20 LTS, Express.js v4, MongoDB v7 (via Mongoose v8), Redis v7
+  Frontend:   React v18, React Router v6, Zustand (state), Axios, react-webcam
+  AI Service: Python 3.11, FastAPI, DeepFace or face_recognition library, NumPy
+  Auth:       JWT (access + refresh tokens), bcrypt
+  Realtime:   Socket.IO v4
+  Docs:       Swagger/OpenAPI 3.0 (served at /api/docs)
+  Testing:    Jest + Supertest (backend), Pytest (AI service)
+  CI:         GitHub Actions
+
+The codebase must be modular, DRY, clearly named, and commented at non-obvious logic points.
+Do NOT use deprecated APIs, placeholder TODOs, or stub implementations.
+
+---
+
+## CONSTRAINTS & NON-GOALS
+
+- Do NOT use GraphQL. All APIs are REST.
+- Do NOT use SQL databases.
+- Do NOT implement a mobile app; the web UI must be responsive.
+- Students do NOT have login accounts. They exist only as records.
+- Do NOT store raw face images. Store only 128-d float embeddings.
+- Do NOT use any third-party face recognition SaaS.
+
+---
+
+## OUTPUT STRATEGY
+
+Generate output in exactly this order. Do not skip or reorder sections.
+
+  Phase 1 — Project scaffold and shared config
+  Phase 2 — Backend (Node.js/Express)
+  Phase 3 — AI microservice (Python/FastAPI)
+  Phase 4 — Frontend (React)
+  Phase 5 — CI config, README, and .env.example
+
+For each file: output the full file path as a comment at line 1, then the complete file 
+contents. No truncation. No "... rest of file" placeholders.
+
+---
+
+## PHASE 1 — PROJECT SCAFFOLD
+
+Produce the following:
+
+  /
+  ├── backend/
+  ├── ai-service/
+  ├── frontend/
+  ├── .github/workflows/ci.yml
+  ├── .env.example
+  └── README.md
+
+README.md must include:
+  - System overview (2–3 paragraphs)
+  - Prerequisites (Node 20, Python 3.11, MongoDB 7, Redis 7)
+  - Setup steps for all three services
+  - Environment variable reference table
+  - How to seed demo data
+  - Backup and recovery procedure (mongodump / mongorestore)
+  - AI model versioning: store model name + version hash in /api/v1/health response
+
+---
+
+## PHASE 2 — BACKEND
+
+### Folder structure
+
+  backend/
+  ├── src/
+  │   ├── config/          # db.js, redis.js, env.js, socket.js
+  │   ├── middleware/       # auth.js, rateLimiter.js, validate.js, 
+  │   │                    #   errorHandler.js, requestId.js, auditLogger.js
+  │   ├── modules/
+  │   │   ├── auth/        # controller, service, routes, schema (Joi)
+  │   │   ├── users/       # admin manages teachers
+  │   │   ├── classes/     # class CRUD + teacher assignment
+  │   │   ├── students/    # student CRUD + face embedding registration
+  │   │   ├── posts/       # stream/announcements
+  │   │   └── attendance/  # session control + record storage
+  │   ├── utils/           # logger.js (winston), httpResponse.js, 
+  │   │                    #   circuitBreaker.js, retryFetch.js
+  │   └── app.js           # Express app bootstrap
+  ├── tests/
+  ├── package.json
+  └── .env.example
+
+### Authentication
+
+- POST /api/v1/auth/login       → returns { accessToken, refreshToken }
+- POST /api/v1/auth/refresh     → rotates refresh token
+- POST /api/v1/auth/logout      → invalidates refresh token in Redis
+
+Access token TTL: 15 min. Refresh token TTL: 7 days, stored in Redis with userId mapping.
+Passwords hashed with bcrypt (rounds: 12).
+
+### Rate limiting (express-rate-limit)
+
+  Auth routes:       5 requests / 15 min / IP
+  AI proxy routes:   30 requests / min / user
+  All other routes:  100 requests / min / IP
+
+### Input validation
+
+Use Joi for all request bodies. Validation middleware must return:
+  { success: false, error: "VALIDATION_ERROR", message: "<field>: <reason>" }
+
+### Standard API response envelope
+
+  Success: { success: true,  data: <object|array>, message: "<string>" }
+  Error:   { success: false, error: "<ERROR_CODE>",  message: "<string>" }
+
+All routes must be versioned under /api/v1/.
+
+### Database models (Mongoose)
+
+User
+  _id, name, email, passwordHash, role (enum: admin|teacher), 
+  isActive, createdAt, updatedAt
+
+Class
+  _id, name, subject, teacherId (ref: User), studentIds [ref: Student],
+  isActive, createdAt, updatedAt
+
+Student
+  _id, name, rollNumber, classId (ref: Class),
+  faceEmbedding [Number] (128-d vector, sparse index),
+  createdAt, updatedAt
+
+Post (stream)
+  _id, classId, authorId, content, createdAt
+
+AttendanceSession
+  _id, classId, teacherId, date, status (enum: active|closed),
+  markedStudentIds [ref: Student], startedAt, closedAt
+
+AttendanceRecord
+  _id, sessionId, studentId, classId, date,
+  confidence (Number), markedAt
+
+Indexes:
+  Class: teacherId
+  Student: classId, rollNumber (unique within class)
+  AttendanceSession: classId + date (unique active session per class per day)
+  AttendanceRecord: sessionId + studentId (unique — prevents duplicates)
+
+### Attendance session rules
+
+- Only one active session per class per calendar day. Return HTTP 409 if one exists.
+- Marking is idempotent: re-submitting the same studentId in an active session 
+  returns 200 with { alreadyMarked: true } and does NOT create a duplicate record.
+- Session close: PATCH /api/v1/attendance/sessions/:id/close
+
+### AI proxy
+
+The backend proxies frame data to the AI service. Do NOT expose the AI service publicly.
+
+POST /api/v1/attendance/sessions/:id/frame
+  Request:  multipart/form-data, field "frame" (image/jpeg, max 2 MB)
+            OR application/json with { frame: "<base64 jpeg>" }
+  Backend validates size, attaches classId from session, forwards to AI service.
+  Timeout: 5 000 ms. On timeout: return HTTP 504 with error "AI_TIMEOUT".
+  Circuit breaker: open after 5 consecutive failures; half-open after 30 s.
+
+### Real-time (Socket.IO)
+
+Events emitted by backend to class room (room key: class:<classId>):
+
+  attendance:session_started  { sessionId, classId, startedAt }
+  attendance:student_marked   { studentId, name, rollNumber, confidence, markedAt }
+  attendance:session_closed   { sessionId, closedAt }
+
+Teachers join the room on connection. Room membership is validated against the teacher's 
+assigned classes (JWT middleware on Socket.IO handshake).
+
+### Middleware
+
+requestId.js   — attach UUID to every request; include in all log lines and error responses
+auditLogger.js — log to MongoDB collection "audit_logs":
+                 { actorId, role, action, resourceType, resourceId, ip, timestamp }
+                 Trigger on: login, logout, create/delete teacher, create/delete class,
+                 start/close attendance session, register face embedding.
+
+### Logging (winston)
+
+  Levels: error, warn, info, http, debug
+  Transports: Console (dev), File error.log + combined.log (prod)
+  Format: JSON with requestId, timestamp, level, message, meta
+
+### Health endpoint
+
+GET /api/v1/health
+  Returns:
+  {
+    status: "ok",
+    uptime: <seconds>,
+    db: "connected|disconnected",
+    redis: "connected|disconnected",
+    aiService: "reachable|unreachable",
+    aiModelVersion: "<name>@<hash>"
+  }
+
+---
+
+## PHASE 3 — AI MICROSERVICE
+
+### Folder structure
+
+  ai-service/
+  ├── app/
+  │   ├── main.py              # FastAPI app, lifespan hook
+  │   ├── config.py            # settings via pydantic-settings
+  │   ├── routes/
+  │   │   ├── detect.py        # POST /detect
+  │   │   └── embed.py         # POST /embed  (registration)
+  │   ├── services/
+  │   │   ├── detector.py      # face detection + embedding generation
+  │   │   └── matcher.py       # cosine similarity matching
+  │   ├── cache.py             # in-process embedding cache (classId → list of embeddings)
+  │   └── models.py            # Pydantic request/response models
+  ├── tests/
+  ├── requirements.txt
+  └── .env.example
+
+### Endpoints
+
+POST /embed
+  Input:  { student_id, face_image_b64: "<base64 jpeg>" }
+  Output: { embedding: [128 floats] }
+  Action: generate embedding; return it. Backend stores it in MongoDB.
+  Error:  { error: "NO_FACE_DETECTED" | "MULTIPLE_FACES" | "LOW_QUALITY" }
+
+POST /detect
+  Input:  {
+            class_id: "<string>",
+            frame_b64: "<base64 jpeg>",
+            embeddings: [{ student_id, embedding: [128 floats] }],
+            confidence_threshold: 0.6   (float, 0–1)
+          }
+  Output: {
+            matches: [{ student_id, confidence }],
+            faces_detected: <int>,
+            processing_ms: <int>
+          }
+  Action: detect all faces in frame → generate embeddings → cosine similarity 
+          against provided class embeddings → return matches above threshold.
+
+### Performance targets
+
+  Frame processing:     < 300 ms (P95)
+  Max faces per frame:  configurable via env MAX_FACES_PER_FRAME (default: 10)
+  Embedding cache:      class embeddings loaded into memory at service start 
+                        (fetched from backend via GET /api/v1/classes/:id/embeddings).
+                        Cache TTL: 5 min. Invalidated on new student registration.
+  Concurrency limit:    MAX_CONCURRENT_DETECTIONS (default: 4). Return HTTP 429 if exceeded.
+
+### Configuration (env vars, all with defaults)
+
+  CONFIDENCE_THRESHOLD=0.60
+  MAX_FACES_PER_FRAME=10
+  MAX_CONCURRENT_DETECTIONS=4
+  FRAME_MAX_BYTES=2097152
+  AI_MODEL_NAME=VGG-Face
+  AI_MODEL_VERSION_HASH=<sha256 of model weights file>
+  BACKEND_BASE_URL=http://localhost:5000
+
+---
+
+## PHASE 4 — FRONTEND
+
+### Folder structure
+
+  frontend/
+  ├── src/
+  │   ├── api/             # axios instance, endpoint functions per module
+  │   ├── components/      # shared: Button, Modal, Badge, Spinner, 
+  │   │                    #   NotificationToast, ConfirmDialog
+  │   ├── hooks/           # useAuth, useSocket, useWebcam, useAttendanceSession
+  │   ├── pages/
+  │   │   ├── auth/        # Login
+  │   │   ├── admin/       # Dashboard, Teachers, Classes, Students, Attendance
+  │   │   └── teacher/     # Dashboard, ClassWorkspace (Stream|People|Attendance tabs)
+  │   ├── store/           # Zustand slices: auth, ui, attendance
+  │   ├── utils/           # formatDate, cn (classnames), constants
+  │   └── main.jsx
+  ├── index.html
+  ├── vite.config.js
+  └── package.json
+
+### Routing and access control
+
+  /login                          → public
+  /admin/*                        → role: admin  (redirect to /login if not)
+  /teacher/*                      → role: teacher
+  /teacher/classes/:classId       → ClassWorkspace (tabs: Stream, People, Attendance)
+  404 fallback                    → NotFound page
+
+### useWebcam hook
+
+Implements all camera logic described below. Returns:
+  { videoRef, isActive, error, startCamera, stopCamera, captureFrame, devices, activeDeviceId, setActiveDeviceId }
+
+Camera requirements:
+  - Use navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+  - Enumerate devices via navigator.mediaDevices.enumerateDevices()
+  - Support device selection (dropdown for multiple cameras)
+  - Handle errors: NotAllowedError, NotFoundError, NotReadableError → 
+    display human-readable messages (no raw error strings in UI)
+  - Stop all tracks on unmount (cleanup in useEffect return)
+  - Capture via canvas.drawImage(videoRef.current) → canvas.toDataURL('image/jpeg', 0.7)
+  - Frame throttle: capture interval 400 ms (configurable via constant)
+  - Works only on HTTPS or localhost (enforce with a guard + user-visible warning)
+
+### Attendance UI (ClassWorkspace → Attendance tab)
+
+  Layout:
+    Left panel:  live video feed (react-webcam or <video> from useWebcam), 
+                 camera ON/OFF indicator, device selector dropdown
+    Right panel: real-time list of marked students (name, roll, confidence badge),
+                 "Already marked" indicator (distinct colour) for duplicates,
+                 session controls: [Start Session] / [Stop Session]
+
+  Behaviour:
+    - [Start Session] → POST /api/v1/attendance/sessions (creates session) 
+                      → joins Socket.IO room → begins frame capture loop
+    - Each captured frame → POST /api/v1/attendance/sessions/:id/frame
+    - On attendance:student_marked event → append student to list with confidence badge
+    - On attendance:session_closed event → stop capture, show summary modal
+    - If AI is unreachable (feature flag AI_ATTENDANCE_ENABLED=false OR 504 response):
+        → show "Manual Attendance" fallback: checkbox list of all class students
+
+  Error states shown in UI:
+    - Camera permission denied
+    - Session already active (conflict)
+    - AI service timeout
+    - Network offline (retry indicator with countdown)
+
+### Feature flags
+
+  Read from /api/v1/config (public endpoint, no auth required):
+  {
+    AI_ATTENDANCE_ENABLED: true|false
+  }
+  Frontend checks this flag before attempting AI flow.
+
+### Admin dashboard stats (GET /api/v1/admin/stats)
+
+  { totalTeachers, totalClasses, totalStudents, sessionsToday, attendanceRateToday }
+  Displayed as metric cards on /admin.
+
+### Design system rules
+
+  - Use Tailwind CSS. Dark mode via class strategy.
+  - Colour palette: define primary, secondary, success, warning, danger in tailwind.config.js
+  - Reusable components must accept className prop for composition.
+  - No inline styles except for dynamic values (e.g. confidence bar width).
+  - All forms must show validation errors inline (field-level, not just toast).
+  - Loading states: skeleton loaders for lists, spinner for buttons.
+  - All destructive actions (delete teacher, close session) require a ConfirmDialog.
+
+---
+
+## PHASE 5 — CI, DOCS, SEED
+
+### GitHub Actions (/.github/workflows/ci.yml)
+
+Triggers: push and pull_request on main.
+
+Jobs:
+  backend-test:
+    - node 20 setup
+    - npm ci
+    - npm run lint (ESLint)
+    - npm test (Jest + Supertest, in-memory MongoDB via mongodb-memory-server)
+
+  ai-test:
+    - python 3.11 setup
+    - pip install -r requirements.txt
+    - pytest
+
+  frontend-build:
+    - node 20 setup
+    - npm ci
+    - npm run build (Vite)
+
+### Seed script (backend/scripts/seed.js)
+
+Creates:
+  - 1 admin user (email: admin@demo.com, password: Demo1234!)
+  - 3 teachers
+  - 5 classes (assigned round-robin to teachers)
+  - 10 students per class (with random roll numbers, NO face embeddings)
+  - 2 closed attendance sessions per class with plausible records
+Run with: node backend/scripts/seed.js
+
+### .env.example (root)
+
+Must document every variable used across all three services, grouped by service,
+with a one-line comment explaining each variable's purpose and acceptable values.
+
+---
+
+## ACCEPTANCE CRITERIA
+
+The implementation is complete when:
+
+1. npm run dev (backend) and uvicorn (ai-service) and npm run dev (frontend) 
+   all start without errors using values from .env.example.
+2. Admin can log in, create a teacher, create a class, assign teacher, add students.
+3. Teacher can log in, view their class, open Attendance tab, start a session.
+4. Webcam activates, frames are captured at ~400 ms intervals, 
+   and sent to the backend within the 2 MB limit.
+5. Backend proxies to AI service; matched students appear in real-time list via Socket.IO.
+6. Duplicate marking returns alreadyMarked: true with no new DB record.
+7. Session close stops capture and shows summary.
+8. Manual fallback renders when AI_ATTENDANCE_ENABLED=false.
+9. All Jest and Pytest tests pass in CI.
+10. GET /api/v1/health returns status: "ok" with all service checks populated.
