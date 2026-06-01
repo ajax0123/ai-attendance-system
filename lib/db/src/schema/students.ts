@@ -1,37 +1,28 @@
-import {
-  pgTable,
-  serial,
-  text,
-  integer,
-  timestamp,
-  real,
-  uniqueIndex,
-} from "drizzle-orm/pg-core";
-import { classesTable } from "./classes";
+import mongoose, { Schema, Document } from "mongoose";
 
-export const studentsTable = pgTable(
-  "students",
+interface IStudent extends Document {
+  name: string;
+  rollNumber: string;
+  classId: mongoose.Types.ObjectId;
+  faceEmbedding?: number[];
+  createdAt: Date;
+}
+
+const studentSchema = new Schema<IStudent>(
   {
-    id: serial("id").primaryKey(),
-    name: text("name").notNull(),
-    rollNumber: text("roll_number").notNull(),
-    classId: integer("class_id")
-      .notNull()
-      .references(() => classesTable.id, { onDelete: "cascade" }),
-    // 128-d float embedding for face recognition (browser-side face-api.js)
-    // Stored as a real[] (PostgreSQL float4 array). Null until registered.
-    faceEmbedding: real("face_embedding").array(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
+    name: { type: String, required: true },
+    rollNumber: { type: String, required: true },
+    classId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
+    faceEmbedding: { type: [Number] },
+    createdAt: { type: Date, default: Date.now },
   },
-  (t) => ({
-    rollUnique: uniqueIndex("students_class_roll_unique").on(
-      t.classId,
-      t.rollNumber,
-    ),
-  }),
+  { collection: "students" },
 );
 
-export type Student = typeof studentsTable.$inferSelect;
-export type InsertStudent = typeof studentsTable.$inferInsert;
+// Unique index on classId and rollNumber
+studentSchema.index({ classId: 1, rollNumber: 1 }, { unique: true });
+
+export const Student = mongoose.model<IStudent>("Student", studentSchema);
+
+export type { IStudent as Student };
+export type InsertStudent = Omit<IStudent, "_id" | "createdAt">;

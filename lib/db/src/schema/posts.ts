@@ -1,20 +1,23 @@
-import { pgTable, serial, text, integer, timestamp } from "drizzle-orm/pg-core";
-import { classesTable } from "./classes";
-import { usersTable } from "./users";
+import mongoose, { Schema, Document } from "mongoose";
 
-export const postsTable = pgTable("posts", {
-  id: serial("id").primaryKey(),
-  classId: integer("class_id")
-    .notNull()
-    .references(() => classesTable.id, { onDelete: "cascade" }),
-  authorId: integer("author_id")
-    .notNull()
-    .references(() => usersTable.id, { onDelete: "cascade" }),
-  content: text("content").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+interface IPost extends Document {
+  classId: mongoose.Types.ObjectId;
+  authorId: mongoose.Types.ObjectId;
+  content: string;
+  createdAt: Date;
+}
 
-export type Post = typeof postsTable.$inferSelect;
-export type InsertPost = typeof postsTable.$inferInsert;
+const postSchema = new Schema<IPost>(
+  {
+    classId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
+    authorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    content: { type: String, required: true },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { collection: "posts" },
+);
+
+export const Post = mongoose.model<IPost>("Post", postSchema);
+
+export type { IPost as Post };
+export type InsertPost = Omit<IPost, "_id" | "createdAt">;

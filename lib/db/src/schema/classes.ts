@@ -1,17 +1,23 @@
-import { pgTable, serial, text, integer, timestamp } from "drizzle-orm/pg-core";
-import { usersTable } from "./users";
+import mongoose, { Schema, Document } from "mongoose";
 
-export const classesTable = pgTable("classes", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  subject: text("subject").notNull(),
-  teacherId: integer("teacher_id")
-    .notNull()
-    .references(() => usersTable.id, { onDelete: "restrict" }),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+interface IClass extends Document {
+  name: string;
+  subject: string;
+  teacherIds: mongoose.Types.ObjectId[];
+  createdAt: Date;
+}
 
-export type Class = typeof classesTable.$inferSelect;
-export type InsertClass = typeof classesTable.$inferInsert;
+const classSchema = new Schema<IClass>(
+  {
+    name: { type: String, required: true },
+    subject: { type: String, required: true },
+    teacherIds: [{ type: Schema.Types.ObjectId, ref: "User" }],
+    createdAt: { type: Date, default: Date.now },
+  },
+  { collection: "classes" },
+);
+
+export const Class = mongoose.model<IClass>("Class", classSchema);
+
+export type { IClass as Class };
+export type InsertClass = Omit<IClass, "_id" | "createdAt">;

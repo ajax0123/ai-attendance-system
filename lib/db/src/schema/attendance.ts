@@ -1,56 +1,66 @@
-import {
-  pgTable,
-  serial,
-  text,
-  integer,
-  timestamp,
-  real,
-  uniqueIndex,
-  date,
-} from "drizzle-orm/pg-core";
-import { classesTable } from "./classes";
-import { usersTable } from "./users";
-import { studentsTable } from "./students";
+import mongoose, { Schema, Document } from "mongoose";
 
-export const attendanceSessionsTable = pgTable("attendance_sessions", {
-  id: serial("id").primaryKey(),
-  classId: integer("class_id")
-    .notNull()
-    .references(() => classesTable.id, { onDelete: "cascade" }),
-  teacherId: integer("teacher_id")
-    .notNull()
-    .references(() => usersTable.id, { onDelete: "restrict" }),
-  date: date("date").notNull(),
-  status: text("status", { enum: ["active", "closed"] })
-    .notNull()
-    .default("active"),
-  startedAt: timestamp("started_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  closedAt: timestamp("closed_at", { withTimezone: true }),
-});
+interface IAttendanceSession extends Document {
+  classId: mongoose.Types.ObjectId;
+  teacherId: mongoose.Types.ObjectId;
+  date: Date;
+  status: "active" | "closed";
+  startedAt: Date;
+  closedAt?: Date;
+}
 
-export const attendanceRecordsTable = pgTable(
-  "attendance_records",
+interface IAttendanceRecord extends Document {
+  sessionId: mongoose.Types.ObjectId;
+  studentId: mongoose.Types.ObjectId;
+  confidence: number;
+  markedAt: Date;
+}
+
+const attendanceSessionSchema = new Schema<IAttendanceSession>(
   {
-    id: serial("id").primaryKey(),
-    sessionId: integer("session_id")
-      .notNull()
-      .references(() => attendanceSessionsTable.id, { onDelete: "cascade" }),
-    studentId: integer("student_id")
-      .notNull()
-      .references(() => studentsTable.id, { onDelete: "cascade" }),
-    confidence: real("confidence").notNull(),
-    markedAt: timestamp("marked_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
+    classId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
+    teacherId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    date: { type: Date, required: true },
+    status: {
+      type: String,
+      enum: ["active", "closed"],
+      default: "active",
+    },
+    startedAt: { type: Date, default: Date.now },
+    closedAt: Date,
   },
-  (t) => ({
-    sessionStudentUnique: uniqueIndex(
-      "attendance_records_session_student_unique",
-    ).on(t.sessionId, t.studentId),
-  }),
+  { collection: "attendance_sessions" },
 );
 
-export type AttendanceSession = typeof attendanceSessionsTable.$inferSelect;
-export type AttendanceRecord = typeof attendanceRecordsTable.$inferSelect;
+const attendanceRecordSchema = new Schema<IAttendanceRecord>(
+  {
+    sessionId: {
+      type: Schema.Types.ObjectId,
+      ref: "AttendanceSession",
+      required: true,
+    },
+    studentId: { type: Schema.Types.ObjectId, ref: "Student", required: true },
+    confidence: { type: Number, required: true },
+    markedAt: { type: Date, default: Date.now },
+  },
+  { collection: "attendance_records" },
+);
+
+// Unique index on sessionId and studentId
+attendanceRecordSchema.index(
+  { sessionId: 1, studentId: 1 },
+  { unique: true },
+);
+
+export const AttendanceSession = mongoose.model<IAttendanceSession>(
+  "AttendanceSession",
+  attendanceSessionSchema,
+);
+
+export const AttendanceRecord = mongoose.model<IAttendanceRecord>(
+  "AttendanceRecord",
+  attendanceRecordSchema,
+);
+
+export type { IAttendanceSession as AttendanceSession };
+export type { IAttendanceRecord as AttendanceRecord };

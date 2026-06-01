@@ -1,15 +1,25 @@
-import { pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import mongoose, { Schema, Document } from "mongoose";
 
-export const usersTable = pgTable("users", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  role: text("role", { enum: ["admin", "teacher"] }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+interface IUser extends Document {
+  name: string;
+  email: string;
+  passwordHash: string;
+  role: "admin" | "teacher";
+  createdAt: Date;
+}
 
-export type User = typeof usersTable.$inferSelect;
-export type InsertUser = typeof usersTable.$inferInsert;
+const userSchema = new Schema<IUser>(
+  {
+    name: { type: String, required: true },
+    email: { type: String, required: true, unique: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, enum: ["admin", "teacher"], required: true },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { collection: "users" },
+);
+
+export const User = mongoose.model<IUser>("User", userSchema);
+
+export type { IUser as User };
+export type InsertUser = Omit<IUser, "_id" | "createdAt">;

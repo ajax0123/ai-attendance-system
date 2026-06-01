@@ -1,15 +1,29 @@
-import { pgTable, text, integer, timestamp } from "drizzle-orm/pg-core";
-import { usersTable } from "./users";
+import mongoose, { Schema, Document } from "mongoose";
+import { User } from "./users";
 
-export const authSessionsTable = pgTable("auth_sessions", {
-  token: text("token").primaryKey(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => usersTable.id, { onDelete: "cascade" }),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-});
+interface IAuthSession extends Document {
+  token: string;
+  userId: mongoose.Types.ObjectId;
+  createdAt: Date;
+  expiresAt: Date;
+}
 
-export type AuthSession = typeof authSessionsTable.$inferSelect;
+const authSessionSchema = new Schema<IAuthSession>(
+  {
+    token: { type: String, required: true, unique: true },
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    createdAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, required: true },
+  },
+  { collection: "auth_sessions" },
+);
+
+// Index for automatic deletion of expired sessions
+authSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+export const AuthSession = mongoose.model<IAuthSession>(
+  "AuthSession",
+  authSessionSchema,
+);
+
+export type { IAuthSession as AuthSession };
