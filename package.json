@@ -10,5 +10,8 @@
     "lib/*",
     "scripts",
     "api-spec"
-  ]
+  ],
+  "scripts": {
+    "dev": "npm --prefix frontend run dev"
+  }
 }

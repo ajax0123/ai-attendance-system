@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "cross-env NODE_ENV=development pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
-    "start": "node --enable-source-maps ./dist/index.mjs",
-    "seed": "pnpm run build && node --enable-source-maps ./dist/seed.mjs",
+    "start": "node --env-file=../.env --enable-source-maps ./dist/index.mjs",
+    "seed": "pnpm run build && node --env-file=../.env --enable-source-maps ./dist/seed.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

@@ -45,6 +45,21 @@ Attachment-Manager/
 ├── .env                        # Environment configurations
 ├── pnpm-workspace.yaml         # Monorepo configuration
 └── package.json                # Root dependencies and workspace definitions
+```
+
+## Run the Application
+
+The app requires both the API backend and frontend. Start each in a separate terminal from the repository root:
+
+```bash
+# Terminal 1: API backend (loads configuration from the root .env file)
+pnpm --filter @workspace/backend dev
+
+# Terminal 2: frontend
+npm run dev
+```
+
+The frontend is served at `http://localhost:21986` (or the next available port) and proxies `/api` requests to the backend at `http://localhost:8080`. Make sure MongoDB is running and `MONGODB_URL` in the root `.env` points to it.
 
 ## 🔒 Authentication & Default Credentials
 
